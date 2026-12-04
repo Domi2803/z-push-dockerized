@@ -1,0 +1,80 @@
+name: Build image
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      zpush_version:
+        description: "Z-Push tag to build (empty = latest release)"
+        required: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/domi2803/z-push-dockerized
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve Z-Push version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT: ${{ inputs.zpush_version }}
+        run: |
+          v="${INPUT:-$(gh api repos/Z-Hub/Z-Push/releases/latest --jq .tag_name)}"
+          test -n "$v"
+          echo "zpush=$v" >> "$GITHUB_OUTPUT"
+          echo "Building Z-Push $v"
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build for testing
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          pull: true
+          load: true
+          tags: z-push-dockerized:test
+          build-args: ZPUSH_VERSION=${{ steps.v.outputs.zpush }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test
+        run: |
+          docker run -d --name zp -p 8080:80 -e ZP_IMAP_SERVER=imap.example.com -e ZP_SMTP_HOST=ssl://smtp.example.com z-push-dockerized:test
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/healthz && break; sleep 2; done
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS http://localhost:8080/Microsoft-Server-ActiveSync)
+          echo "ActiveSync OPTIONS -> $code"
+          docker logs zp
+          test "$code" = 401
+          docker exec zp php -m | grep -qx imap
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ steps.v.outputs.zpush }}
+          build-args: ZPUSH_VERSION=${{ steps.v.outputs.zpush }}
+          cache-from: type=gha
+          labels: org.opencontainers.image.version=${{ steps.v.outputs.zpush }}

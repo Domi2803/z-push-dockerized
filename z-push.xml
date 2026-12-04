@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Z-Push</Name>
+  <Repository>ghcr.io/domi2803/z-push-dockerized:latest</Repository>
+  <Registry>https://github.com/Domi2803/z-push-dockerized</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Domi2803/z-push-dockerized</Support>
+  <Project>https://github.com/Z-Hub/Z-Push</Project>
+  <Overview>z-push activesync with the imap backend. add your mail account to ios mail as an exchange account, username and password are your normal imap login (app password for gmail). defaults below are for gmail.</Overview>
+  <Category>Network:Messenger Productivity:</Category>
+  <WebUI/>
+  <TemplateURL>https://raw.githubusercontent.com/Domi2803/z-push-dockerized/main/z-push.xml</TemplateURL>
+  <Icon/>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUset/>
+  <Config Name="HTTP Port" Target="80" Default="8097" Mode="tcp" Description="" Type="Port" Display="always" Required="true" Mask="false">8097</Config>
+  <Config Name="State" Target="/var/lib/z-push" Default="/mnt/user/appdata/z-push/state" Mode="rw" Description="" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/z-push/state</Config>
+  <Config Name="Logs" Target="/var/log/z-push" Default="/mnt/user/appdata/z-push/log" Mode="rw" Description="" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/z-push/log</Config>
+  <Config Name="IMAP server" Target="ZP_IMAP_SERVER" Default="imap.gmail.com" Mode="" Description="" Type="Variable" Display="always" Required="true" Mask="false">imap.gmail.com</Config>
+  <Config Name="SMTP host" Target="ZP_SMTP_HOST" Default="ssl://smtp.gmail.com" Mode="" Description="ssl:// prefix for port 465" Type="Variable" Display="always" Required="true" Mask="false">ssl://smtp.gmail.com</Config>
+  <Config Name="SMTP port" Target="ZP_SMTP_PORT" Default="465" Mode="" Description="" Type="Variable" Display="always" Required="false" Mask="false">465</Config>
+  <Config Name="Timezone" Target="ZP_TIMEZONE" Default="Europe/Berlin" Mode="" Description="" Type="Variable" Display="always" Required="false" Mask="false">Europe/Berlin</Config>
+  <Config Name="Sent folder" Target="ZP_IMAP_FOLDER_SENT" Default="[Gmail]/Sent Mail" Mode="" Description="gmail folder names follow the gmail language, german accounts: [Google Mail]/Gesendet" Type="Variable" Display="always" Required="false" Mask="false">[Gmail]/Sent Mail</Config>
+  <Config Name="Drafts folder" Target="ZP_IMAP_FOLDER_DRAFT" Default="[Gmail]/Drafts" Mode="" Description="german: [Google Mail]/Entw&amp;APw-rfe" Type="Variable" Display="always" Required="false" Mask="false">[Gmail]/Drafts</Config>
+  <Config Name="Trash folder" Target="ZP_IMAP_FOLDER_TRASH" Default="[Gmail]/Trash" Mode="" Description="german: [Google Mail]/Papierkorb" Type="Variable" Display="always" Required="false" Mask="false">[Gmail]/Trash</Config>
+  <Config Name="Spam folder" Target="ZP_IMAP_FOLDER_SPAM" Default="[Gmail]/Spam" Mode="" Description="" Type="Variable" Display="always" Required="false" Mask="false">[Gmail]/Spam</Config>
+  <Config Name="Archive folder" Target="ZP_IMAP_FOLDER_ARCHIVE" Default="[Gmail]/All Mail" Mode="" Description="german: [Google Mail]/Alle Nachrichten" Type="Variable" Display="always" Required="false" Mask="false">[Gmail]/All Mail</Config>
+  <Config Name="Excluded folders" Target="ZP_IMAP_EXCLUDED_FOLDERS" Default="" Mode="" Description="folders to skip, separated by |, e.g. Important|Starred" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="IMAP IDLE" Target="ZP_IMAP_USE_IDLE" Default="false" Mode="" Description="near-instant push via imap idle instead of polling every 30s" Type="Variable" Display="always" Required="false" Mask="false">false</Config>
+  <Config Name="Log level" Target="ZP_LOGLEVEL" Default="LOGLEVEL_INFO" Mode="" Description="LOGLEVEL_ERROR, LOGLEVEL_WARN, LOGLEVEL_INFO, LOGLEVEL_DEBUG" Type="Variable" Display="advanced" Required="false" Mask="false">LOGLEVEL_INFO</Config>
+  <Config Name="Max ping lifetime" Target="ZP_PING_HIGHER_BOUND_LIFETIME" Default="900" Mode="" Description="seconds a push connection is held open" Type="Variable" Display="advanced" Required="false" Mask="false">900</Config>
+</Container>
