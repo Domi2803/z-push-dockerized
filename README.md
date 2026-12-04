@@ -6,6 +6,7 @@ works with any imap/smtp mail account (gmail, icloud, your own server, whatever)
 lets you add it to ios mail as an exchange account so you get push, because apple still hasnt bothered to implement that for gmail since google killed exchange sync for it in 2013....
 
 image is `ghcr.io/domi2803/z-push-dockerized:latest`, its rebuilt weekly against the latest z-push release.
+the only change to z-push itself is a small patch in `patches/` that caches the imap message list, without it the first sync of a big mailbox takes hours.
 
 in ios mail add an exchange account, server is wherever you host this, username and password are your normal mail login (for gmail use an app password).
 nothing is stored in the container, it just passes the login through to imap and smtp.

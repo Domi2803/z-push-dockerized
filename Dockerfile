@@ -6,20 +6,22 @@ LABEL org.opencontainers.image.title="z-push-dockerized" \
       org.opencontainers.image.description="Z-Push ActiveSync with the IMAP backend"
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libc-client-dev libkrb5-dev libicu-dev mime-support ca-certificates \
+ && apt-get install -y --no-install-recommends libc-client-dev libkrb5-dev libicu-dev mime-support ca-certificates patch \
  && docker-php-ext-configure imap --with-kerberos --with-imap-ssl \
  && docker-php-ext-install -j"$(nproc)" imap intl sysvsem sysvshm pcntl \
  && apt-get purge -y --auto-remove libc-client-dev libkrb5-dev libicu-dev \
  && apt-get install -y --no-install-recommends libc-client2007e libkrb5-3 libicu72 \
  && rm -rf /var/lib/apt/lists/*
 
+COPY patches /tmp/patches
 RUN mkdir -p /usr/share/z-push /var/lib/z-push /var/log/z-push \
  && curl -fsSL -o /tmp/zpush.tgz "https://github.com/Z-Hub/Z-Push/archive/refs/tags/${ZPUSH_VERSION}.tar.gz" \
  && tar xzf /tmp/zpush.tgz -C /tmp \
  && cp -a /tmp/Z-Push-${ZPUSH_VERSION}/src/. /usr/share/z-push/ \
+ && for p in /tmp/patches/*.patch; do patch -d /usr/share/z-push -p1 < "$p"; done \
  && cp /usr/share/z-push/config.php /usr/share/z-push/config.php.dist \
  && cp /usr/share/z-push/backend/imap/config.php /usr/share/z-push/backend/imap/config.php.dist \
- && rm -rf /tmp/zpush.tgz /tmp/Z-Push-* \
+ && rm -rf /tmp/zpush.tgz /tmp/Z-Push-* /tmp/patches \
  && chown -R www-data:www-data /var/lib/z-push /var/log/z-push
 
 COPY z-push.conf /etc/apache2/conf-available/z-push.conf

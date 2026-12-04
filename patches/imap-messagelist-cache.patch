@@ -1,0 +1,258 @@
+--- a/backend/imap/imap.php
++++ b/backend/imap/imap.php
+@@ -44,6 +44,7 @@
+     private $sentID;
+     private $draftID;
+     private $server;
++    private $statCache = array();
+     private $mbox;
+     private $mboxFolder;
+     private $username;
+@@ -613,6 +614,7 @@
+      * @throws StatusException
+      */
+     public function EmptyFolder($folderid, $includeSubfolders = true) {
++        $this->statCache = array();
+         ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->EmptyFolder('%s', '%s')", $folderid, Utils::PrintAsString($includeSubfolders)));
+ 
+         $imapid = $this->getImapIdFromFolderId($folderid);
+@@ -1078,111 +1080,106 @@
+ 
+         $messages = array();
+         $this->imap_reopen_folder($imapid, true);
++        $start = microtime(true);
+ 
+-        if ($cutoffdate > 0) {
+-            // IMAP SINCE search criteria
+-            $searchCriteria = "SINCE ". date("d-M-Y", (int) $cutoffdate);
+-
+-            // search messages in time range
+-            $search = @imap_search($this->mbox, $searchCriteria);
+-            if ($search === false) {
+-                ZLog::Write(LOGLEVEL_INFO, sprintf("BackendIMAP->GetMessageList('%s','%s'): 0 result for the search or error: %s", $folderid, $cutoffdate, imap_last_error()));
+-                return $messages;
+-            }
+-
+-            $sequence = implode(",", $search);
+-
+-            // search for forwarded messages in time range, because imap_fetch_overview() does not return $Forwarded flag
+-            $forwardedMessages = @imap_search($this->mbox, 'KEYWORD $Forwarded ' . $searchCriteria, SE_UID);
+-        }
+-        else {
+-            $sequence = "1:*";
+-
+-            // search for forwarded messages
+-            $forwardedMessages = @imap_search($this->mbox, 'KEYWORD $Forwarded', SE_UID);
+-        }
+-
+-        ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->GetMessageList(): searching with sequence '%s'", $sequence));
+-        $overviews = @imap_fetch_overview($this->mbox, $sequence);
+-
+-        if (!is_array($overviews) || count($overviews) == 0) {
++        // Message dates never change for a given uid, so they are cached in the state dir.
++        // Fetching the overview of a large folder takes a long time and the diff engine asks
++        // for the full list on every sync batch. Flags, deletions and the uid list itself are
++        // read fresh every time with cheap server side searches.
++        $status = @imap_status($this->mbox, $this->server . $imapid, SA_UIDVALIDITY);
++        $uidvalidity = ($status && isset($status->uidvalidity)) ? $status->uidvalidity : 0;
++        $cachedir = (defined('STATE_DIR') ? STATE_DIR : '/var/lib/z-push/') . 'imap-cache/';
++        $cachefile = $cachedir . md5($this->server . '|' . $this->username . '|' . $imapid) . '.json';
++        $dates = array();
++        if (is_readable($cachefile)) {
++            $cache = json_decode(file_get_contents($cachefile), true);
++            if (is_array($cache) && isset($cache['uidvalidity'], $cache['dates']) && $cache['uidvalidity'] == $uidvalidity)
++                $dates = $cache['dates'];
++        }
++
++        $search = function ($criteria) {
++            $r = @imap_search($this->mbox, $criteria, SE_UID);
++            return is_array($r) ? array_flip($r) : array();
++        };
++        $all = @imap_search($this->mbox, 'ALL', SE_UID);
++        if (!is_array($all)) {
+             $error = imap_last_error();
+             if (strlen($error) > 0 && imap_num_msg($this->mbox) > 0) {
+-                ZLog::Write(LOGLEVEL_WARN, sprintf("BackendIMAP->GetMessageList('%s','%s'): Failed to retrieve overview: %s", $folderid, $cutoffdate, imap_last_error()));
++                ZLog::Write(LOGLEVEL_WARN, sprintf("BackendIMAP->GetMessageList('%s','%s'): Failed to list messages: %s", $folderid, $cutoffdate, $error));
+             }
+             return $messages;
+         }
+-
+-        foreach ($overviews as $overview) {
+-            // Determine the message's date and apply the cutoff; if the overview's ->udate property is
+-            // not available, fall back to the "Date:" header as it appears in the email.
+-            $date = 0;
+-            if (isset($overview->udate)) {
+-                $date = $overview->udate;
+-            } else if (isset($overview->date)) {
+-                $date = $this->cleanupDate($overview->date);
+-            }
+-            if ($date < $cutoffdate) {
+-                // Message is out of range; ignore it
++        $deleted = $search('DELETED');
++        $seen = $search('SEEN');
++        $answered = $search('ANSWERED');
++        $flagged = $search('FLAGGED');
++        $draft = $search('DRAFT');
++        $forwarded = $search('KEYWORD $Forwarded');
++
++        $missing = array();
++        foreach ($all as $uid) {
++            if (!isset($dates[$uid]))
++                $missing[] = $uid;
++        }
++        foreach (array_chunk($missing, 500) as $chunk) {
++            $overviews = @imap_fetch_overview($this->mbox, implode(',', $chunk), FT_UID);
++            if (!is_array($overviews))
+                 continue;
++            foreach ($overviews as $overview) {
++                if (!isset($overview->uid))
++                    continue;
++                $date = 0;
++                if (isset($overview->udate)) {
++                    $date = $overview->udate;
++                } else if (isset($overview->date)) {
++                    $date = $this->cleanupDate($overview->date);
++                }
++                $dates[$overview->uid] = $date;
+             }
++        }
+ 
+-            // cut of deleted messages
+-            if (isset($overview->deleted) && $overview->deleted)
++        $isdraftfolder = $this->isDraftFolder($folderid);
++        $keep = array();
++        $this->statCache[$folderid] = array();
++        foreach ($all as $uid) {
++            if (!isset($dates[$uid]))
+                 continue;
++            $date = $dates[$uid];
++            $keep[$uid] = $date;
+ 
+-            if (isset($overview->uid)) {
+-                $message = array();
+-                $message["mod"] = $date;
+-                $message["id"] = $overview->uid;
+-                $message["uid"] = $overview->uid;
+-
+-                // 'seen' aka 'read'
+-                if (isset($overview->seen) && $overview->seen) {
+-                    $message["flags"] = 1;
+-                }
+-                else {
+-                    $message["flags"] = 0;
+-                }
+-
+-                // 'answered'
+-                if (isset($overview->answered) && $overview->answered) {
+-                    $message["answered"] = 1;
+-                }
+-                else {
+-                    $message["answered"] = 0;
+-                }
+-
+-                // 'forwarded'
+-                if (is_array($forwardedMessages) && in_array($overview->uid, $forwardedMessages)) {
+-                    $message["forwarded"] = 1;
+-                }
+-                else {
+-                    $message["forwarded"] = 0;
+-                }
+-
+-                // 'flagged' aka 'FollowUp' aka 'starred'
+-                if (isset($overview->flagged) && $overview->flagged) {
+-                    $message["star"] = 1;
+-                }
+-                else {
+-                    $message["star"] = 0;
+-                }
++            // cut of deleted and out of range messages
++            if (isset($deleted[$uid]) || $date < $cutoffdate)
++                continue;
+ 
+-                // 'draft'
+-                $isdraftfolder = ($this->isDraftFolder($folderid));
++            $message = array();
++            $message["mod"] = $date;
++            $message["id"] = $uid;
++            $message["uid"] = $uid;
++            $message["flags"] = isset($seen[$uid]) ? 1 : 0;
++            $message["answered"] = isset($answered[$uid]) ? 1 : 0;
++            $message["forwarded"] = isset($forwarded[$uid]) ? 1 : 0;
++            $message["star"] = isset($flagged[$uid]) ? 1 : 0;
++            if (isset($draft[$uid]) || $isdraftfolder) {
++                $message["draft"] = 1;
++                $message["id"] = $this->getIdFromUid($imapid, $uid);
++            }
++            else {
++                $message["draft"] = 0;
++            }
+ 
+-                if ((isset($overview->draft) && $overview->draft) || $isdraftfolder) {
+-                    $message["draft"] = 1;
+-                    $message["id"] = $this->getIdFromUid($imapid, $overview->uid);
+-                }
+-                else {
+-                    $message["draft"] = 0;
+-                }
++            $messages[] = $message;
++            $this->statCache[$folderid][$message["id"]] = $message;
++        }
+ 
+-                $messages[] = $message;
+-            }
++        if (count($missing) > 0 || count($keep) != count($dates)) {
++            if (!is_dir($cachedir))
++                @mkdir($cachedir, 0700, true);
++            $tmp = $cachefile . '.' . getmypid();
++            if (@file_put_contents($tmp, json_encode(array('uidvalidity' => $uidvalidity, 'dates' => $keep))) !== false)
++                @rename($tmp, $cachefile);
+         }
++
++        ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->GetMessageList('%s'): %d messages, %d fetched, %.2fs", $imapid, count($messages), count($missing), microtime(true) - $start));
+         return $messages;
+     }
+ 
+@@ -1653,6 +1650,10 @@
+      */
+     public function StatMessage($folderid, $id) {
+         ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->StatMessage('%s','%s')", $folderid, $id));
++
++        // the message list of this request already has everything StatMessage would fetch
++        if (isset($this->statCache[$folderid][$id]))
++            return $this->statCache[$folderid][$id];
+         $imapid = $this->getImapIdFromFolderId($folderid);
+         $uid = $this->getUidFromId($folderid, $id);
+ 
+@@ -1739,6 +1740,7 @@
+      * @throws StatusException              could throw specific SYNC_STATUS_* exceptions
+      */
+     public function ChangeMessage($folderid, $id, $message, $contentparameters) {
++        $this->statCache = array();
+         ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->ChangeMessage('%s','%s','%s')", $folderid, $id, get_class($message)));
+         // TODO this could throw several StatusExceptions like e.g. SYNC_STATUS_OBJECTNOTFOUND, SYNC_STATUS_SYNCCANNOTBECOMPLETED
+ 
+@@ -1802,6 +1804,7 @@
+      * @throws StatusException              could throw specific SYNC_STATUS_* exceptions
+      */
+     public function SetReadFlag($folderid, $id, $flags, $contentparameters) {
++        $this->statCache = array();
+         ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->SetReadFlag('%s','%s','%s')", $folderid, $id, $flags));
+ 
+         $imapid = $this->getImapIdFromFolderId($folderid);
+@@ -1836,6 +1839,7 @@
+      * @throws StatusException              could throw specific SYNC_STATUS_* exceptions
+      */
+     public function DeleteMessage($folderid, $id, $contentparameters) {
++        $this->statCache = array();
+         ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->DeleteMessage('%s','%s')", $folderid, $id));
+ 
+         $imapid = $this->getImapIdFromFolderId($folderid);
+@@ -1872,6 +1876,7 @@
+      * @throws StatusException              could throw specific SYNC_MOVEITEMSSTATUS_* exceptions
+      */
+     public function MoveMessage($folderid, $id, $newfolderid, $contentparameters) {
++        $this->statCache = array();
+         ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->MoveMessage('%s','%s','%s')", $folderid, $id, $newfolderid));
+         $imapid = $this->getImapIdFromFolderId($folderid);
+         $newfolderImapid = $this->getImapIdFromFolderId($newfolderid);
