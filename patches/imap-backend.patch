@@ -16,7 +16,22 @@
          ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->EmptyFolder('%s', '%s')", $folderid, Utils::PrintAsString($includeSubfolders)));
  
          $imapid = $this->getImapIdFromFolderId($folderid);
-@@ -1078,111 +1080,117 @@
+@@ -743,6 +745,14 @@
+                         $this->idleSink->addFolder($imapid);
+                     }
+                     ZLog::Write(LOGLEVEL_INFO, sprintf("BackendIMAP->ChangesSink: IDLE pool built with %d folder(s)", $this->idleSink->getFolderCount()));
++
++                    // Mails that arrived between the caller's initial change check and the
++                    // SELECT above are never reported by IDLE, so let the caller check all
++                    // folders once more now that they are watched.
++                    foreach ($this->sinkfolders as $imapid) {
++                        $notifications[] = $this->getFolderIdFromImapId($imapid);
++                    }
++                    return $notifications;
+                 }
+                 else {
+                     // Reopen the folders whose connection the server closed during this Ping.
+@@ -1078,111 +1088,117 @@
  
          $messages = array();
          $this->imap_reopen_folder($imapid, true);
@@ -222,7 +237,7 @@
          return $messages;
      }
  
-@@ -1653,6 +1661,10 @@
+@@ -1653,6 +1669,10 @@
       */
      public function StatMessage($folderid, $id) {
          ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->StatMessage('%s','%s')", $folderid, $id));
@@ -233,7 +248,7 @@
          $imapid = $this->getImapIdFromFolderId($folderid);
          $uid = $this->getUidFromId($folderid, $id);
  
-@@ -1739,6 +1751,7 @@
+@@ -1739,6 +1759,7 @@
       * @throws StatusException              could throw specific SYNC_STATUS_* exceptions
       */
      public function ChangeMessage($folderid, $id, $message, $contentparameters) {
@@ -241,7 +256,7 @@
          ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->ChangeMessage('%s','%s','%s')", $folderid, $id, get_class($message)));
          // TODO this could throw several StatusExceptions like e.g. SYNC_STATUS_OBJECTNOTFOUND, SYNC_STATUS_SYNCCANNOTBECOMPLETED
  
-@@ -1802,6 +1815,7 @@
+@@ -1802,6 +1823,7 @@
       * @throws StatusException              could throw specific SYNC_STATUS_* exceptions
       */
      public function SetReadFlag($folderid, $id, $flags, $contentparameters) {
@@ -249,7 +264,7 @@
          ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->SetReadFlag('%s','%s','%s')", $folderid, $id, $flags));
  
          $imapid = $this->getImapIdFromFolderId($folderid);
-@@ -1836,6 +1850,7 @@
+@@ -1836,6 +1858,7 @@
       * @throws StatusException              could throw specific SYNC_STATUS_* exceptions
       */
      public function DeleteMessage($folderid, $id, $contentparameters) {
@@ -257,7 +272,7 @@
          ZLog::Write(LOGLEVEL_DEBUG, sprintf("BackendIMAP->DeleteMessage('%s','%s')", $folderid, $id));
  
          $imapid = $this->getImapIdFromFolderId($folderid);
-@@ -1872,6 +1887,7 @@
+@@ -1872,6 +1895,7 @@
       * @throws StatusException              could throw specific SYNC_MOVEITEMSSTATUS_* exceptions
       */
      public function MoveMessage($folderid, $id, $newfolderid, $contentparameters) {
